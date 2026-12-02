@@ -181,14 +181,15 @@ struct CopilotProviderTests {
         return CopilotUsageProvider(authorisations: store, http: http)
     }
 
-    // A paid plan billed in credits.
+    // A paid plan billed in credits. Its reset date is far in the future, so the Limit
+    // never reads as already reset whenever the tests run.
     static let paid = """
     {"login":"octo","copilot_plan":"individual","token_based_billing":true,
      "quota_snapshots":{
        "premium_interactions":{"entitlement":1500,"remaining":900,"percent_remaining":60.0,"unlimited":false,"credits_used":600},
        "chat":{"entitlement":0,"unlimited":true},
        "completions":{"entitlement":0,"unlimited":true}},
-     "quota_reset_date":"2026-12-01","quota_reset_date_utc":"2026-12-01T00:00:00.000Z"}
+     "quota_reset_date":"2099-12-01","quota_reset_date_utc":"2099-12-01T00:00:00.000Z"}
     """
 
     // Copilot Free, as returned on 5 November 2026 (#27).
@@ -198,22 +199,22 @@ struct CopilotProviderTests {
        "chat":{"overage_count":0,"percent_remaining":100.0,"quota_id":"chat","quota_remaining":200.0,"unlimited":false,"has_quota":true,"token_based_billing":true,"credits_used":0,"remaining":200,"entitlement":200},
        "completions":{"percent_remaining":99.1,"quota_id":"completions","quota_remaining":1983.0,"unlimited":false,"credits_used":17,"remaining":1983,"entitlement":2000},
        "premium_interactions":{"percent_remaining":0.0,"quota_remaining":0.0,"unlimited":false,"has_quota":false,"credits_used":0,"remaining":0,"entitlement":0}},
-     "token_based_billing":true,"quota_reset_date":"2026-12-01","quota_reset_date_utc":"2026-12-01T00:00:00.000Z"}
+     "token_based_billing":true,"quota_reset_date":"2099-12-01","quota_reset_date_utc":"2099-12-01T00:00:00.000Z"}
     """
 
     @Test("Monthly credits as a percentage, over the UTC calendar month (PV2)")
     func paidPlan() async throws {
-        let http = HeaderHTTP(status: 200, body: Self.paid, headers: ["github-authentication-token-expiration": "2027-11-05 10:00:00 UTC"]) { request in
+        let http = HeaderHTTP(status: 200, body: Self.paid, headers: ["github-authentication-token-expiration": "2099-11-05 10:00:00 UTC"]) { request in
             #expect(request.url == CopilotUsageProvider.usageURL)
             #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer github_pat_secret")
         }
         let snapshot = try await provider(http).fetch(for: account)
         #expect(snapshot.limits.map(\.name) == ["Monthly credits"])
         #expect(snapshot.limits[0].percentUsed == 40)
-        let reset = ISO8601DateFormatter().date(from: "2026-12-01T00:00:00Z")!
+        let reset = ISO8601DateFormatter().date(from: "2099-12-01T00:00:00Z")!
         #expect(snapshot.limits[0].resetsAt == reset)
         #expect(snapshot.limits[0].windowLength == TimeInterval(30 * 86400), "November has 30 days")
-        #expect(snapshot.authorisationExpiresAt == ISO8601DateFormatter().date(from: "2027-11-05T10:00:00Z"))
+        #expect(snapshot.authorisationExpiresAt == ISO8601DateFormatter().date(from: "2099-11-05T10:00:00Z"))
     }
 
     @Test("Copilot Free shows its Chat and Completions allowances")
@@ -287,13 +288,13 @@ struct CopilotProviderTests {
     func headerWins() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("copilot-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        let http = HeaderHTTP(status: 200, body: Self.paid, headers: ["github-authentication-token-expiration": "2027-11-05 10:00:00 UTC"])
+        let http = HeaderHTTP(status: 200, body: Self.paid, headers: ["github-authentication-token-expiration": "2099-11-05 10:00:00 UTC"])
         let model = model(http, store: InMemoryAuthorisationStore(), root: root)
         var candidate = account
         candidate.enteredAuthorisationExpiry = Date().addingTimeInterval(2 * 86400)
         let added = try model.add(candidate, authorisation: "github_pat_secret")
         await model.refresh(added.id)
-        #expect(model.published(added).authorisationExpiresAt == ISO8601DateFormatter().date(from: "2027-11-05T10:00:00Z"))
+        #expect(model.published(added).authorisationExpiresAt == ISO8601DateFormatter().date(from: "2099-11-05T10:00:00Z"))
     }
 
     @Test("The token's expiry flows into Re-authorise by (U3)")
