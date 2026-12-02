@@ -33,7 +33,7 @@ scripts/create-certificate.sh # once per Mac: the signing certificate, in its ow
 | `App/HostApp/` | The menu-bar host app target (not sandboxed). |
 | `App/Widget/` | The widget extension target (sandboxed): six numbered widgets and their timeline. |
 | `project.yml` | The XcodeGen spec for both targets. |
-| `scripts/` | `test.sh`, `coverage.sh`, `build.sh`, `dev-install.sh`, `create-certificate.sh`, `sign.sh`, `build-release.sh`, `install.sh`, `screenshots.sh` and the CI keychain scripts. |
+| `scripts/` | `test.sh`, `coverage.sh`, `build.sh`, `dev-install.sh`, `create-certificate.sh`, `sign.sh`, `build-release.sh`, `install.sh`, `screenshots.sh`, and in `ci/` the keychain scripts and the release-artifact check. |
 | `site/` | The website, published to GitHub Pages (see [Releasing](releasing.md#the-website)). |
 | `prototypes/` | Steps and tools for the §11 checks on the Owner's Mac. |
 | `docs/` | This guide, the PRD, the ADRs and the screenshots. |

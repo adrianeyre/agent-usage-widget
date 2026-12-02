@@ -18,3 +18,6 @@ prototypes/*/last-run*.txt
 # The website's build output and its package's dependencies
 site/dist/
 site/node_modules/
+
+# The next version, written by semantic-release (release.yml)
+.release-version

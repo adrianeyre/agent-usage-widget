@@ -5,11 +5,11 @@
 # as long as its slowest job, not the sum of them: the unit tests (with coverage, for
 # Codecov), the Debug build, the Release build and its check, the website and, on a
 # pull request with the signing secrets, a signed Release build to try. `CI passed`
-# needs them all, so it is the one check to require. On main, a passing run starts
-# release.yml, which publishes without building and testing again.
+# needs them all, so it is the one check to require. On main, release.yml builds the
+# release alongside this run and publishes it once `CI passed` succeeds.
 #
 # The repo is public, so macOS minutes are free; GitHub Free runs up to five macOS
-# jobs at once, and this uses at most four.
+# jobs at once: this uses at most four, and release.yml one more.
 name: CI
 
 on:
@@ -23,7 +23,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # Never cancel a run on main: release.yml waits for it.
+  # Never cancel a run on main: release.yml waits for its `CI passed`.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
