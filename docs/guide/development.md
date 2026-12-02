@@ -16,7 +16,9 @@ scripts/create-certificate.sh # once per Mac: the signing certificate, in its ow
 | Command | What it does |
 |---------|--------------|
 | `swift test --package-path AgentUsageCore` | Every unit test: pace maths, display models, Accounts, Providers and the model. |
-| `scripts/test.sh` | The unit tests, then Debug and Release builds of both targets, then `check-release-build.sh` (what CI runs). |
+| `scripts/test.sh` | The unit tests, then Debug and Release builds of both targets, then `check-release-build.sh` (everything CI checks, one after another). |
+| `scripts/coverage.sh` | The unit tests with code coverage, written as LCOV to `build/coverage/lcov.info` (CI's **Unit tests** job). |
+| `scripts/build.sh Debug\|Release` | Both targets in one configuration, with the Release check (CI's **Build** jobs). |
 | `scripts/dev-install.sh [Debug\|Release]` | Builds, signs and installs to `/Applications`, with a fresh build number and stale widget registrations removed. |
 | `scripts/screenshots.sh` | Renders the docs' screenshots into `docs/images/`. |
 | `pnpm site:dev` | Serves the website as you edit it. |
@@ -31,7 +33,7 @@ scripts/create-certificate.sh # once per Mac: the signing certificate, in its ow
 | `App/HostApp/` | The menu-bar host app target (not sandboxed). |
 | `App/Widget/` | The widget extension target (sandboxed): six numbered widgets and their timeline. |
 | `project.yml` | The XcodeGen spec for both targets. |
-| `scripts/` | `test.sh`, `dev-install.sh`, `create-certificate.sh`, `sign.sh`, `build-release.sh`, `install.sh`, `screenshots.sh` and the CI keychain scripts. |
+| `scripts/` | `test.sh`, `coverage.sh`, `build.sh`, `dev-install.sh`, `create-certificate.sh`, `sign.sh`, `build-release.sh`, `install.sh`, `screenshots.sh`, and in `ci/` the keychain scripts and the release-artifact check. |
 | `site/` | The website, published to GitHub Pages (see [Releasing](releasing.md#the-website)). |
 | `prototypes/` | Steps and tools for the §11 checks on the Owner's Mac. |
 | `docs/` | This guide, the PRD, the ADRs and the screenshots. |

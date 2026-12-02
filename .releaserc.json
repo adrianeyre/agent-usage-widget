@@ -14,7 +14,8 @@
     [
       "@semantic-release/exec",
       {
-        "prepareCmd": "scripts/build-release.sh ${nextRelease.version}"
+        "verifyReleaseCmd": "echo ${nextRelease.version} > .release-version",
+        "prepareCmd": "scripts/ci/check-release-artifacts.sh ${nextRelease.version}"
       }
     ],
     [

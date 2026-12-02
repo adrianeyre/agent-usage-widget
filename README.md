@@ -1,5 +1,17 @@
 # agent-usage-widget
 
+[![CI](https://github.com/adrianeyre/agent-usage-widget/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/adrianeyre/agent-usage-widget/actions/workflows/ci.yml?query=branch%3Amain)
+[![Coverage](https://codecov.io/gh/adrianeyre/agent-usage-widget/graph/badge.svg?branch=main)](https://codecov.io/gh/adrianeyre/agent-usage-widget)
+[![Release](https://github.com/adrianeyre/agent-usage-widget/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/adrianeyre/agent-usage-widget/actions/workflows/release.yml)
+[![Pages](https://github.com/adrianeyre/agent-usage-widget/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/adrianeyre/agent-usage-widget/actions/workflows/pages.yml)
+[![Latest release](https://img.shields.io/github/v/release/adrianeyre/agent-usage-widget?sort=semver)](https://github.com/adrianeyre/agent-usage-widget/releases/latest)
+[![macOS](https://img.shields.io/badge/macOS-%3E%3D26-000000?logo=apple&logoColor=white)](project.yml)
+[![Swift](https://img.shields.io/badge/Swift-6.2-F05138?logo=swift&logoColor=white)](AgentUsageCore/Package.swift)
+[![Node](https://img.shields.io/badge/node-%3E%3D26.14-339933?logo=node.js&logoColor=white)](package.json)
+[![pnpm](https://img.shields.io/badge/pnpm-12-F69220?logo=pnpm&logoColor=white)](package.json)
+[![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-FE5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org)
+[![semantic-release](https://img.shields.io/badge/semantic--release-conventionalcommits-e10079?logo=semantic-release)](https://github.com/semantic-release/semantic-release)
+
 **Agent Usage** is a macOS desktop widget and menu-bar app that shows your AI subscription usage limits, for one or more named Accounts at Claude, ChatGPT/Codex and GitHub Copilot. A **Pace marker** on each bar shows whether you're using your allowance faster than its window allows.
 
 <picture>
@@ -69,4 +81,4 @@ Every screenshot, light and dark, is in [Screenshots](docs/guide/screenshots.md)
 
 ## Contributing
 
-Commits follow [Conventional Commits](https://www.conventionalcommits.org): `fix:` makes a patch release, `feat:` a minor and `BREAKING CHANGE` a major. CI builds and tests every pull request, and every push to `main` releases. See [Developing](docs/guide/development.md) and [CI, releases and the website](docs/guide/releasing.md).
+Commits follow [Conventional Commits](https://www.conventionalcommits.org): `fix:` makes a patch release, `feat:` a minor and `BREAKING CHANGE` a major. CI builds and tests every pull request and every push to `main`, and each push to `main` that passes CI releases. See [Developing](docs/guide/development.md) and [CI, releases and the website](docs/guide/releasing.md).

@@ -1,8 +1,20 @@
-# On every push to main: build and test, then let semantic-release decide the version
-# from Conventional Commits and publish a signed, checksummed release (B2, B3, B5–B8).
-# It prepends the notes to CHANGELOG.md and pushes that as a `chore(release): <version>
-# [skip ci]` commit, then tags it v<version> and creates the GitHub release (B8). Pushes
-# made with GITHUB_TOKEN don't start workflows, so the release commit can't loop.
+# On every push to main: let semantic-release decide the version from Conventional
+# Commits and publish a signed, checksummed release (B2, B3, B5–B8), once CI has
+# passed on the same commit.
+#
+# Two jobs, so the release is built while CI is still testing, not after it:
+# - `build` asks semantic-release (in dry-run) for the next version, then builds,
+#   signs and checks the release with scripts/build-release.sh, and keeps the zip
+#   and checksum as an artifact. It runs side by side with ci.yml's jobs.
+# - `publish` waits for ci.yml's `CI passed` check on this commit, so nothing is
+#   published unless everything passes (B2). Then semantic-release checks the zip it
+#   is handed is the one for its version (scripts/ci/check-release-artifacts.sh),
+#   prepends the notes to CHANGELOG.md, pushes that as a
+#   `chore(release): <version> [skip ci]` commit, tags it v<version> and creates
+#   the GitHub release with the zip and checksum (B8).
+# Pushes made with GITHUB_TOKEN don't start workflows, so the release commit can't
+# loop. If main moves on before `publish`, semantic-release skips this commit and
+# the newer push's run releases.
 name: Release
 
 on:
@@ -11,53 +23,155 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  issues: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  release:
+  build:
+    name: Build the release
     runs-on: macos-26
+    timeout-minutes: 15
+    permissions:
+      # semantic-release's dry run still checks it could push the tag.
+      contents: write
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
     steps:
-      - uses: actions/checkout@v5
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The whole history and its tags, which semantic-release reads to find the
+          # last release. The token is not kept in git's config.
           fetch-depth: 0
-          # semantic-release pushes the CHANGELOG commit and tag with GITHUB_TOKEN
-          # itself, so the checkout doesn't need to keep the credentials.
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+
+      # Reads `devEngines.runtime` from package.json.
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 26
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Show toolchain
-        run: xcodebuild -version && swift --version
+          node-version-file: package.json
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # The dry run writes the next version to .release-version (.releaserc.json's
+      # verifyReleaseCmd), or nothing when the commits make no release.
+      - name: Plan
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          rm -f .release-version
+          pnpm exec semantic-release --dry-run
+          if [ -f .release-version ]; then
+            echo "version=$(cat .release-version)" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No release: no commit since the last one needs it."
+          fi
+
       - name: Install XcodeGen
+        if: steps.plan.outputs.version != ''
         run: brew install xcodegen
 
-      # Publish only if everything passes (B2).
-      - name: Build and test
-        run: scripts/test.sh
-
       - name: Import signing certificate
+        if: steps.plan.outputs.version != ''
         env:
           SIGNING_CERTIFICATE_P12_BASE64: ${{ secrets.SIGNING_CERTIFICATE_P12_BASE64 }}
           SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
         run: scripts/ci/import-certificate.sh
 
-      # The prepare step runs scripts/build-release.sh <version>, which builds with
-      # MARKETING_VERSION=<version> and CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER,
-      # signs both targets and writes the zip and checksum that are attached.
-      - name: semantic-release
+      # Builds with MARKETING_VERSION=<version> and
+      # CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER (B5), signs both targets, checks the
+      # build and writes the zip and its checksum to dist/.
+      - name: Build, sign and package
+        if: steps.plan.outputs.version != ''
+        run: scripts/build-release.sh "$VERSION"
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm exec semantic-release
+          VERSION: ${{ steps.plan.outputs.version }}
+
+      - name: Upload
+        if: steps.plan.outputs.version != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Delete signing keychain
         if: always()
         run: scripts/ci/delete-keychain.sh
+
+  publish:
+    name: Publish the release
+    needs: build
+    if: ${{ needs.build.outputs.version != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      # Reads CI's checks on this commit.
+      checks: read
+      # Pushes the CHANGELOG commit and tag, and creates the GitHub release.
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      # ci.yml's `CI passed` needs every check, so its result is CI's. Usually CI
+      # has finished by now; otherwise this waits for it.
+      - name: Wait for CI to pass
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          for _ in $(seq 1 90); do
+            result="$(gh api "repos/$REPO/commits/$SHA/check-runs?check_name=CI%20passed" \
+              --jq '[.check_runs[] | select(.status == "completed") | .conclusion] | first // ""')"
+            case "$result" in
+              success) echo "CI passed on $SHA."; exit 0 ;;
+              "") sleep 10 ;;
+              *) echo "::error::CI didn't pass on $SHA ($result), so nothing is released."; exit 1 ;;
+            esac
+          done
+          echo "::error::CI didn't finish on $SHA within 15 minutes."
+          exit 1
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          # semantic-release pushes the CHANGELOG commit and tag with GITHUB_TOKEN
+          # itself, so the checkout doesn't need to keep the credentials.
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Download the release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist/
+
+      - name: semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm exec semantic-release

@@ -1,12 +1,20 @@
-# Builds both targets and runs the unit tests on every pull request (B1, B2).
-# When the signing secrets exist, it also signs a Release build with the self-signed
-# certificate (B6) and uploads it, so the build can be tried without Xcode.
+# Tests and builds every pull request and every push to main (B1, B2), and builds the
+# website (site/) so a change can't break the Pages deploy.
+#
+# Every check is its own job, so they all run side by side and the run takes about
+# as long as its slowest job, not the sum of them: the unit tests (with coverage, for
+# Codecov), the Debug build, the Release build and its check, the website and, on a
+# pull request with the signing secrets, a signed Release build to try. `CI passed`
+# needs them all, so it is the one check to require. On main, release.yml builds the
+# release alongside this run and publishes it once `CI passed` succeeds.
+#
+# The repo is public, so macOS minutes are free; GitHub Free runs up to five macOS
+# jobs at once: this uses at most four, and release.yml one more.
 name: CI
 
-# Also builds the website (site/) so a pull request can't break the Pages deploy.
-# Not on pushes to main: release.yml builds and tests those, and macOS minutes on a
-# private repo cost 10× Linux ones.
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -15,22 +23,82 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a run on main: release.yml waits for its `CI passed`.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  build-and-test:
-    # Pinned image with its stable Xcode 26, not macos-latest (B1).
+  # AgentUsageCore's tests (the core, the views and the app logic), with coverage.
+  # The upload needs the CODECOV_TOKEN secret, and a failed upload never fails the run.
+  unit-tests:
+    name: Unit tests
+    # Pinned image with its stable Xcode, not macos-latest (B1).
     runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Show toolchain
+        run: xcodebuild -version && swift --version
+
+      - name: Test with coverage
+        run: scripts/coverage.sh
+
+      - name: Upload coverage
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: build/coverage/lcov.info
+          disable_search: true
+          flags: unit
+          fail_ci_if_error: false
+
+  # Both targets in each configuration, side by side; Release is also checked for
+  # the fixture data source and the sandbox settings (#18).
+  build:
+    name: Build (${{ matrix.config }})
+    runs-on: macos-26
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [Debug, Release]
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Build
+        run: scripts/build.sh "$CONFIG"
+        env:
+          CONFIG: ${{ matrix.config }}
+
+  # On a pull request, when the signing secrets exist, a Release build signed with the
+  # self-signed certificate (B6), uploaded so the change can be tried without Xcode.
+  signed-build:
+    name: Signed build
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: macos-26
+    timeout-minutes: 15
     env:
       HAS_SIGNING_SECRETS: ${{ secrets.SIGNING_CERTIFICATE_P12_BASE64 != '' && secrets.SIGNING_CERTIFICATE_PASSWORD != '' }}
     steps:
-      - uses: actions/checkout@v5
-      - name: Show toolchain
-        run: xcodebuild -version && swift --version
+      - name: Check out
+        if: env.HAS_SIGNING_SECRETS == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Install XcodeGen
+        if: env.HAS_SIGNING_SECRETS == 'true'
         run: brew install xcodegen
-      - name: Build and test
-        run: scripts/test.sh
 
       - name: Import signing certificate
         if: env.HAS_SIGNING_SECRETS == 'true'
@@ -38,21 +106,27 @@ jobs:
           SIGNING_CERTIFICATE_P12_BASE64: ${{ secrets.SIGNING_CERTIFICATE_P12_BASE64 }}
           SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
         run: scripts/ci/import-certificate.sh
+
       - name: Build, sign and package
         if: env.HAS_SIGNING_SECRETS == 'true'
-        run: scripts/build-release.sh "0.0.0-pr.${{ github.event.pull_request.number || github.run_number }}"
+        run: scripts/build-release.sh "0.0.0-pr.$PR_NUMBER"
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+
       - name: Upload signed build
         if: env.HAS_SIGNING_SECRETS == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: AgentUsage-signed-build
           path: dist/
           retention-days: 14
+
       - name: Note missing signing secrets
         if: env.HAS_SIGNING_SECRETS != 'true'
         run: echo "::notice::Signing skipped because the SIGNING_CERTIFICATE_* secrets aren't set (#29)."
+
       - name: Delete signing keychain
-        if: always()
+        if: always() && env.HAS_SIGNING_SECRETS == 'true'
         run: scripts/ci/delete-keychain.sh
 
   site:
@@ -60,14 +134,49 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 26
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+          persist-credentials: false
+
+      # Reads `devEngines.runtime` from package.json (a minimum, so the newest
+      # matching Node).
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: package.json
+
+      # Reads the pnpm version from package.json and caches the pnpm store, keyed on
+      # pnpm-lock.yaml.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
       - name: Type-check
         run: pnpm site:typecheck
+
       - name: Build
         run: pnpm site:build
+
+  # One check for the whole run, to require in a ruleset: it fails when any job above
+  # failed or was cancelled (a skipped signed build is fine). It runs no code of its own.
+  ci-passed:
+    name: CI passed
+    if: ${{ always() }}
+    needs: [unit-tests, build, signed-build, site]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check every job passed
+        run: |
+          if [ "$RESULT" != "success" ]; then
+            echo "A job did not pass: $NEEDS"
+            exit 1
+          fi
+        env:
+          RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || contains(needs.*.result, 'cancelled') && 'cancelled' || 'success' }}
+          NEEDS: ${{ toJSON(needs) }}
