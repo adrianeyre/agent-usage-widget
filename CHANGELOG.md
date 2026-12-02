@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.1](https://github.com/adrianeyre/agent-usage-widget/compare/v1.1.0...v1.1.1) (2026-12-02)
+
+### Bug Fixes
+
+* **test:** move the Copilot fixture dates far into the future ([f515149](https://github.com/adrianeyre/agent-usage-widget/commit/f515149b0a12311787f1e4683ce7766ff175d001))
+
 # [1.1.0](https://github.com/adrianeyre/agent-usage-widget/compare/v1.0.0...v1.1.0) (2026-11-06)
 
 
