@@ -4,16 +4,18 @@
 
 | Workflow | Runs on | What it does |
 |----------|---------|--------------|
-| **CI** (`ci.yml`) | Every pull request | `scripts/test.sh` on `macos-26` (unit tests, Debug and Release builds, the Release check). When the signing secrets exist, also signs a Release build and uploads it as an artifact for 14 days. A second job type-checks and builds the website. |
+| **CI** (`ci.yml`) | Every pull request and every push to `main` | Separate jobs, side by side on `macos-26`: the unit tests with coverage (`scripts/coverage.sh`, uploaded to Codecov), the Debug build and the Release build with its check (`scripts/build.sh`). On a pull request with the signing secrets, another job signs a Release build and uploads it as an artifact for 14 days. A Linux job type-checks and builds the website. **CI passed** needs every job, so it's the one check to require. |
 | **Commit messages** (`commitlint.yml`) | Every pull request | Lints every commit in the pull request against Conventional Commits. |
-| **Release** (`release.yml`) | Every push to `main` | Builds and tests, then semantic-release picks the version from the commits, updates `CHANGELOG.md`, tags the commit and publishes a signed, checksummed release. |
+| **Release** (`release.yml`) | Each CI run that passes on a push to `main` | semantic-release picks the version from the commits, updates `CHANGELOG.md`, tags the commit and publishes a signed, checksummed release. CI has already tested the commit, so it doesn't test again. If `main` has moved on since, it stops: the newer commit's CI run releases. |
 | **Pages** (`pages.yml`) | Pushes to `main` that change the website, the screenshots or its packages; or by hand | Builds `site/` and deploys it to GitHub Pages. |
 
 Any of them can also be started by hand: **Actions → Run workflow**, or `gh workflow run <file>`.
 
+Coverage reaches [Codecov](https://codecov.io/gh/adrianeyre/agent-usage-widget) with the `CODECOV_TOKEN` repo secret. Without it the upload fails quietly and CI still passes.
+
 ## Releases
 
-On every push to `main`, semantic-release reads the Conventional Commits since the last tag (`v<version>`):
+After CI passes on a push to `main`, semantic-release reads the Conventional Commits since the last tag (`v<version>`):
 
 - `fix:` → patch, `feat:` → minor, `BREAKING CHANGE` / `feat!:` → major; other types make no release.
 - Its prepare step runs `scripts/build-release.sh <version>`, which builds with `MARKETING_VERSION=<version>` and `CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER` (B5), signs both targets and writes `dist/AgentUsage-<version>.zip` and its `.sha256`.
